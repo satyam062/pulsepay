@@ -3,6 +3,7 @@ import type Redis from 'ioredis';
 import type { Pool } from 'pg';
 import { log } from '../log';
 import { httpDuration, registry } from '../metrics';
+import { walletRoutes } from '../wallets/routes';
 import { DomainError, errorBody } from './errors';
 
 export interface AppDeps {
@@ -25,6 +26,9 @@ export function createServer(): FastifyInstance {
     if ('statusCode' in err && err.statusCode && err.statusCode < 500) {
       return reply.code(err.statusCode).send(errorBody(err.code ?? 'BAD_REQUEST', err.message));
     }
+    if (err.message.includes('timeout exceeded when trying to connect')) {
+      return reply.code(503).header('retry-after', '1').send(errorBody('BUSY', 'The server is busy, retry shortly'));
+    }
     log.error({ err, reqId: req.id }, 'unhandled error');
     return reply.code(500).send(errorBody('INTERNAL', 'Something went wrong'));
   });
@@ -38,5 +42,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     await deps.pool.query('SELECT 1');
     return { ok: true };
   });
+  walletRoutes(app, deps);
   return app;
 }

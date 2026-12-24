@@ -35,3 +35,28 @@ export async function createTestDb(poolSize = 8): Promise<{ pool: Pool; url: str
     },
   };
 }
+
+/** Accounts whose balance differs from what their ledger entries add up to. Must always be empty. */
+export async function ledgerMismatches(pool: Pool): Promise<unknown[]> {
+  const { rows } = await pool.query(`
+    SELECT a.id, a.balance_cents, coalesce(m.net, 0) AS ledger
+    FROM accounts a LEFT JOIN (
+      SELECT account_id, sum(amount) AS net FROM (
+        SELECT credit_account_id AS account_id, amount_cents AS amount FROM ledger_entries
+        UNION ALL
+        SELECT debit_account_id, -amount_cents FROM ledger_entries WHERE debit_account_id IS NOT NULL
+      ) x GROUP BY account_id
+    ) m ON m.account_id = a.id
+    WHERE a.balance_cents <> coalesce(m.net, 0)`);
+  return rows;
+}
+
+/** Creates a funded merchant account outside the seed data. */
+export async function fundedAccount(pool: Pool, cents: number): Promise<string> {
+  const id = randomUUID();
+  await pool.query(`INSERT INTO accounts (id, name, kind, balance_cents) VALUES ($1, 'test', 'MERCHANT', $2)`, [id, cents]);
+  if (cents > 0) {
+    await pool.query(`INSERT INTO ledger_entries (kind, credit_account_id, amount_cents) VALUES ('OPENING', $1, $2)`, [id, cents]);
+  }
+  return id;
+}

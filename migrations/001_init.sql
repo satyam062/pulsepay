@@ -34,7 +34,7 @@ CREATE TABLE idempotency_keys (
   key          text NOT NULL,
   request_hash text NOT NULL,
   status_code  int,
-  response     jsonb,
+  response     json, -- json, not jsonb: a replay must return the original bytes
   created_at   timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (scope, key)
 );
