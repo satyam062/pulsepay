@@ -15,7 +15,7 @@ let app: FastifyInstance;
 beforeAll(async () => {
   ({ pool, drop } = await createTestDb());
   redis = createRedis(TEST_REDIS_URL);
-  app = await buildApp({ pool, redis });
+  app = await buildApp({ pool, redis, uploadDir: '/nonexistent' });
 });
 afterAll(async () => {
   await app.close();

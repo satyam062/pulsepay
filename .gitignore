@@ -5,3 +5,4 @@ dist
 web/node_modules
 web/dist
 .DS_Store
+*.csv.expected.json

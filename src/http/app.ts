@@ -1,19 +1,23 @@
-import Fastify, { type FastifyBaseLogger, type FastifyError, type FastifyInstance } from 'fastify';
+import multipart from '@fastify/multipart';
+import Fastify, { LogController, type FastifyBaseLogger, type FastifyError, type FastifyInstance } from 'fastify';
 import type Redis from 'ioredis';
 import type { Pool } from 'pg';
 import { log } from '../log';
 import { httpDuration, registry } from '../metrics';
+import { payoutRoutes } from '../payouts/routes';
+import { MAX_FILE_BYTES } from '../payouts/upload';
 import { walletRoutes } from '../wallets/routes';
 import { DomainError, errorBody } from './errors';
 
 export interface AppDeps {
   pool: Pool;
   redis: Redis;
+  uploadDir: string;
 }
 
 /** A Fastify instance with the logging, metrics and error mapping every HTTP role shares. */
 export function createServer(): FastifyInstance {
-  const app = Fastify({ loggerInstance: log as FastifyBaseLogger, disableRequestLogging: true });
+  const app = Fastify({ loggerInstance: log as FastifyBaseLogger, logController: new LogController({ disableRequestLogging: true }) });
   app.addHook('onResponse', async (req, reply) => {
     const route = req.routeOptions.url ?? 'unmatched';
     httpDuration.observe({ method: req.method, route, status: reply.statusCode }, reply.elapsedTime / 1000);
@@ -29,6 +33,10 @@ export function createServer(): FastifyInstance {
     if (err.message.includes('timeout exceeded when trying to connect')) {
       return reply.code(503).header('retry-after', '1').send(errorBody('BUSY', 'The server is busy, retry shortly'));
     }
+    if (req.raw.destroyed && 'code' in err && err.code === 'ECONNRESET') {
+      log.info({ reqId: req.id }, 'client disconnected');
+      return reply.code(499).send();
+    }
     log.error({ err, reqId: req.id }, 'unhandled error');
     return reply.code(500).send(errorBody('INTERNAL', 'Something went wrong'));
   });
@@ -38,10 +46,12 @@ export function createServer(): FastifyInstance {
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = createServer();
+  await app.register(multipart, { limits: { files: 1, fields: 0, fileSize: MAX_FILE_BYTES } });
   app.get('/healthz', async () => {
     await deps.pool.query('SELECT 1');
     return { ok: true };
   });
   walletRoutes(app, deps);
+  payoutRoutes(app, deps);
   return app;
 }

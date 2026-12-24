@@ -22,7 +22,7 @@ const roles: Record<string, (signal: AbortSignal) => Promise<void>> = {
   async api(signal) {
     const pool = createPool(config.pools.api);
     const redis = createRedis(config.redisUrl);
-    const app = await buildApp({ pool, redis });
+    const app = await buildApp({ pool, redis, uploadDir: config.uploadDir });
     await app.listen({ port: config.port, host: '0.0.0.0' });
     signal.addEventListener('abort', async () => {
       await app.close();

@@ -60,3 +60,32 @@ export async function fundedAccount(pool: Pool, cents: number): Promise<string> 
   }
   return id;
 }
+
+export interface TestTenant {
+  id: string;
+  walletId: string;
+}
+
+export async function createTenant(pool: Pool, cents = 1_000_000, webhookUrl = 'http://127.0.0.1:9/none'): Promise<TestTenant> {
+  const walletId = await fundedAccount(pool, cents);
+  const id = randomUUID();
+  await pool.query(
+    `INSERT INTO tenants (id, name, wallet_account_id, webhook_url, webhook_secret) VALUES ($1, 'test', $2, $3, 'secret')`,
+    [id, walletId, webhookUrl],
+  );
+  return { id, walletId };
+}
+
+export const CSV_HEADER = 'external_ref,recipient_account_id,amount_cents,updated_at';
+
+export function uploadPayload(csv: string | Buffer): { payload: Buffer; headers: Record<string, string> } {
+  const boundary = 'test-boundary';
+  return {
+    payload: Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="p.csv"\r\nContent-Type: text/csv\r\n\r\n`),
+      Buffer.from(csv),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]),
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+  };
+}
