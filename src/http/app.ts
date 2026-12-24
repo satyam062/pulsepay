@@ -4,6 +4,8 @@ import type Redis from 'ioredis';
 import type { Pool } from 'pg';
 import { log } from '../log';
 import { httpDuration, registry } from '../metrics';
+import { analyticsRoutes } from '../analytics/routes';
+import { explorerRoutes } from '../payouts/explorer';
 import { payoutRoutes } from '../payouts/routes';
 import { MAX_FILE_BYTES } from '../payouts/upload';
 import { walletRoutes } from '../wallets/routes';
@@ -55,6 +57,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   walletRoutes(app, deps);
   payoutRoutes(app, deps);
+  explorerRoutes(app, deps);
+  analyticsRoutes(app, deps);
   webhookRoutes(app, deps);
   await app.register(mockReceiverRoutes, deps);
   return app;

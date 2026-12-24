@@ -25,6 +25,7 @@ export function webhookRoutes(app: FastifyInstance, { pool, redis }: AppDeps): v
   );
 
   app.get<{ Params: { id: string } }>('/tenants/:id/webhooks/stats', { schema: idParams }, async (req) => {
+    await requireTenant(pool, req.params.id);
     const { rows } = await pool.query(
       `SELECT
          (SELECT count(*)::int FROM (SELECT 1 FROM webhook_events WHERE tenant_id = $1 AND status = 'PENDING' LIMIT $2) x) AS pending,
@@ -43,6 +44,7 @@ export function webhookRoutes(app: FastifyInstance, { pool, redis }: AppDeps): v
   });
 
   app.get<{ Params: { id: string } }>('/tenants/:id/webhooks/failed', { schema: idParams }, async (req) => {
+    await requireTenant(pool, req.params.id);
     const { rows } = await pool.query(
       `SELECT id, event_id, payout_id, type, payload, attempts, last_status_code, last_error, last_latency_ms, created_at
        FROM webhook_events WHERE tenant_id = $1 AND status = 'DEAD' ORDER BY id DESC LIMIT 50`,

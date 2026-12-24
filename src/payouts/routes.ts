@@ -44,6 +44,7 @@ export function payoutRoutes(app: FastifyInstance, { pool, uploadDir }: AppDeps)
   });
 
   app.get<{ Params: { id: string } }>('/tenants/:id/payout-batches', { schema: idParams }, async (req) => {
+    await requireTenant(pool, req.params.id);
     const { rows } = await pool.query(
       `SELECT ${BATCH_COLUMNS} FROM payout_batches WHERE tenant_id = $1 ORDER BY seq DESC LIMIT 20`,
       [req.params.id],
