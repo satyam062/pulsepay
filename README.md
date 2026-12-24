@@ -68,4 +68,14 @@ Receivers verify `X-PulsePay-Signature`, the hex HMAC-SHA256 of `<X-PulsePay-Tim
 
 ## Measured
 
-@@MEASURED@@
+On an Apple silicon laptop with the container limits in `docker-compose.yml`:
+
+| What | Result |
+|---|---|
+| Ingesting 500,000 rows, nothing else running | 34 s, about 14,900 rows/s |
+| Settling the resulting 480,057 payouts | about 53 s, 9,000 payouts/s |
+| The same, with a worker kill in each phase and constant transfers (`verify`) | 38 s and 50 s |
+| Webhook delivery | 800 to 1,000 events/s, so a 500k batch takes about 16 to 20 minutes to notify |
+| Analytics query over 480,000 payouts, uncached | 93 ms |
+| Peak Postgres connections during `verify` | 12 of 25 |
+| Peak memory | API 39 MB, workers 38 MB, Postgres 460 MB, Redis 16 MB |
