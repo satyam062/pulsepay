@@ -4,6 +4,8 @@ import { createPool } from './db/pool';
 import { seed } from './db/seed';
 import { buildApp } from './http/app';
 import { log } from './log';
+import { serveMetrics } from './metrics';
+import { runPayoutWorker } from './payouts/worker';
 import { createRedis } from './redis';
 
 function shutdownSignal(): AbortSignal {
@@ -29,6 +31,13 @@ const roles: Record<string, (signal: AbortSignal) => Promise<void>> = {
       await pool.end();
       redis.disconnect();
     });
+  },
+  async 'payout-worker'(signal) {
+    const pool = createPool(config.pools.payoutWorker);
+    const metrics = serveMetrics(config.port);
+    await runPayoutWorker({ pool }, signal);
+    metrics.close();
+    await pool.end();
   },
 };
 
