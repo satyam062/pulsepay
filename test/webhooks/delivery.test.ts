@@ -8,7 +8,7 @@ import { createTenant, createTestDb, TEST_REDIS_URL, type TestTenant } from '../
 import { recipientId } from '../../src/db/seed';
 import { buildApp, createServer } from '../../src/http/app';
 import { createRedis } from '../../src/redis';
-import { runDispatcher } from '../../src/webhooks/dispatcher';
+import { CLAIM_SQL, runDispatcher } from '../../src/webhooks/dispatcher';
 import { mockReceiverRoutes } from '../../src/webhooks/mockReceiver';
 
 let pool: Pool;
@@ -157,4 +157,14 @@ test('the mock receiver refuses a bad signature and an unknown mode', async () =
   const res = await receiver.inject({ method: 'POST', url: `/mock-webhook/${t.id}`, payload: { type: 'test.ping' } });
   expect(res.statusCode).toBe(401);
   expect((await app.inject({ method: 'PUT', url: `/mock-webhook/${t.id}/mode`, payload: { mode: 'x' } })).statusCode).toBe(400);
+});
+
+test('claiming reads only the due index, however long the backlog is', async () => {
+  const t = await newTenant('200');
+  await addPings(t, 50_000);
+  await pool.query('ANALYZE webhook_events');
+  const { rows } = await pool.query(`EXPLAIN ${CLAIM_SQL}`, [[t.id], [20], 30]);
+  const plan = rows.map((r) => r['QUERY PLAN']).join('\n');
+  expect(plan).toContain('webhook_events_due');
+  expect(plan).not.toContain('Seq Scan on webhook_events');
 });

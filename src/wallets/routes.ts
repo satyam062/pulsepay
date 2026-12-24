@@ -53,6 +53,14 @@ export function walletRoutes(app: FastifyInstance, { pool }: AppDeps): void {
     return sendStored(reply, result);
   });
 
+  app.get('/tenants', async () => {
+    const { rows } = await pool.query(
+      `SELECT t.id, t.name, t.wallet_account_id, a.balance_cents, t.webhook_url
+       FROM tenants t JOIN accounts a ON a.id = t.wallet_account_id ORDER BY t.name`,
+    );
+    return { data: rows };
+  });
+
   app.get('/accounts', async () => {
     const { rows } = await pool.query(
       `SELECT id, name, kind, status, balance_cents FROM accounts

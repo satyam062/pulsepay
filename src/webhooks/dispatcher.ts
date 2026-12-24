@@ -129,6 +129,22 @@ async function reclaimExpired(pool: Pool): Promise<void> {
   if (rowCount) log.warn({ events: rowCount }, 'reclaimed events from a dead dispatcher');
 }
 
+/**
+ * The ids are collected into an array first. Joining to them instead makes the planner guess that
+ * LIMIT lane.slots returns 10% of the backlog, and it then scans the whole table on every claim.
+ */
+export const CLAIM_SQL = `
+  UPDATE webhook_events w
+  SET status = 'IN_FLIGHT', attempts = w.attempts + 1, locked_until = now() + $3 * interval '1 second'
+  WHERE w.id = ANY (ARRAY(
+    SELECT e.id FROM unnest($1::uuid[], $2::int[]) AS lane (tenant_id, slots)
+    CROSS JOIN LATERAL (
+      SELECT id FROM webhook_events
+      WHERE tenant_id = lane.tenant_id AND status = 'PENDING' AND next_attempt_at <= now()
+      ORDER BY next_attempt_at, id LIMIT lane.slots FOR UPDATE SKIP LOCKED
+    ) e))
+  RETURNING w.id, w.event_id, w.tenant_id, w.payload, w.attempts`;
+
 async function claimDue(pool: Pool, lanes: Lane[], claimSeconds: number): Promise<ClaimedEvent[]> {
   const now = Date.now();
   const free = lanes
@@ -136,18 +152,7 @@ async function claimDue(pool: Pool, lanes: Lane[], claimSeconds: number): Promis
     .filter((x) => x.slots > 0);
   if (free.length === 0) return [];
   const { rows } = await pool.query<ClaimedEvent>(
-    `WITH due AS MATERIALIZED (
-       SELECT e.id FROM unnest($1::uuid[], $2::int[]) AS lane (tenant_id, slots)
-       CROSS JOIN LATERAL (
-         SELECT id FROM webhook_events
-         WHERE tenant_id = lane.tenant_id AND status = 'PENDING' AND next_attempt_at <= now()
-         ORDER BY next_attempt_at, id LIMIT lane.slots FOR UPDATE SKIP LOCKED
-       ) e
-     )
-     UPDATE webhook_events w
-     SET status = 'IN_FLIGHT', attempts = w.attempts + 1, locked_until = now() + $3 * interval '1 second'
-     FROM due WHERE w.id = due.id
-     RETURNING w.id, w.event_id, w.tenant_id, w.payload, w.attempts`,
+    CLAIM_SQL,
     [free.map((x) => x.tenantId), free.map((x) => x.slots), claimSeconds],
   );
   return rows;

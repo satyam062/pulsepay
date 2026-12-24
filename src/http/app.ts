@@ -1,4 +1,7 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyError, type FastifyInstance } from 'fastify';
 import type Redis from 'ioredis';
 import type { Pool } from 'pg';
@@ -8,10 +11,13 @@ import { analyticsRoutes } from '../analytics/routes';
 import { explorerRoutes } from '../payouts/explorer';
 import { payoutRoutes } from '../payouts/routes';
 import { MAX_FILE_BYTES } from '../payouts/upload';
+import { stressRoutes } from '../stress/routes';
 import { walletRoutes } from '../wallets/routes';
 import { mockReceiverRoutes } from '../webhooks/mockReceiver';
 import { webhookRoutes } from '../webhooks/routes';
 import { DomainError, errorBody } from './errors';
+
+const WEB_DIR = join(__dirname, '../../web/dist');
 
 export interface AppDeps {
   pool: Pool;
@@ -60,6 +66,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   explorerRoutes(app, deps);
   analyticsRoutes(app, deps);
   webhookRoutes(app, deps);
+  stressRoutes(app, deps);
+  if (existsSync(WEB_DIR)) await app.register(fastifyStatic, { root: WEB_DIR });
   await app.register(mockReceiverRoutes, deps);
   return app;
 }
