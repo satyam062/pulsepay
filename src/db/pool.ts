@@ -18,6 +18,11 @@ export function createPool(max: number, connectionString: string = config.databa
 export async function withTx<T>(pool: Pool, fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   let broken: Error | undefined;
+  // The pool only listens to idle connections. Without this, losing one in use would crash the process.
+  const onLost = (err: Error): void => {
+    broken = err;
+  };
+  client.on('error', onLost);
   try {
     await client.query('BEGIN');
     const result = await fn(client);
@@ -29,6 +34,7 @@ export async function withTx<T>(pool: Pool, fn: (c: PoolClient) => Promise<T>): 
     });
     throw err;
   } finally {
+    client.off('error', onLost);
     client.release(broken); // a connection that cannot roll back is discarded
   }
 }

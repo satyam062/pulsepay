@@ -103,6 +103,8 @@ export function splitFields(line: string): string[] | null {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
 const MAX_AMOUNT_CENTS = 1_000_000_000_000n;
+/** Earlier years are zero dates from other systems, some of which Postgres cannot store. */
+const MIN_YEAR = 2000;
 const MAX_CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
 
 const invalid = (code: string, message: string): ParsedRow => ({ ok: false, code, message });
@@ -115,6 +117,8 @@ export function parseRow(line: string, now: Date): ParsedRow {
   }
   const [externalRef, rawRecipient, amount, updatedAt] = fields as [string, string, string, string];
 
+  // Undecodable bytes all become U+FFFD, so two different references could look the same.
+  if (externalRef.includes('\uFFFD')) return invalid('EXTERNAL_REF', 'external_ref is not valid UTF-8; save the file as "CSV UTF-8"');
   if (externalRef.length < 1 || externalRef.length > 128 || /[\u0000-\u001f\u007f]/.test(externalRef)) {
     return invalid('EXTERNAL_REF', 'external_ref must be 1 to 128 printable characters');
   }
@@ -124,7 +128,7 @@ export function parseRow(line: string, now: Date): ParsedRow {
     return invalid('AMOUNT', `amount_cents must be a whole number from 1 to ${MAX_AMOUNT_CENTS}`);
   }
   const at = parseTimestamp(updatedAt);
-  if (!at) return invalid('UPDATED_AT', 'updated_at must be ISO 8601 with a time zone, like 2026-01-31T09:30:00Z');
+  if (!at) return invalid('UPDATED_AT', 'updated_at must be ISO 8601 from the year 2000 on, with a time zone, like 2026-01-31T09:30:00Z');
   // A far-future timestamp would block every later correction to this payout.
   if (at.getTime() > now.getTime() + MAX_CLOCK_SKEW_MS) return invalid('UPDATED_AT', 'updated_at is more than 24 hours in the future');
   return { ok: true, row: { externalRef, recipientAccountId, amountCents: BigInt(amount), updatedAt: at } };
@@ -137,5 +141,5 @@ function parseTimestamp(text: string): Date | null {
   // Date silently rolls 30 February over to March.
   if (month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return null;
   const date = new Date(text);
-  return Number.isNaN(date.getTime()) ? null : date;
+  return Number.isNaN(date.getTime()) || date.getUTCFullYear() < MIN_YEAR ? null : date;
 }

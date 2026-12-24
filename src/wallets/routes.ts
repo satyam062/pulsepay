@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { withTx } from '../db/pool';
 import type { AppDeps } from '../http/app';
 import { DomainError } from '../http/errors';
+import { uuidSchema } from '../http/params';
 import { hashRequest, requireIdempotencyKey, sendStored, withIdempotency } from '../idempotency/idempotency';
 import { transfer } from './transfer';
 
@@ -27,7 +28,7 @@ const transferSchema = {
   body: {
     type: 'object',
     required: ['from_account_id', 'to_account_id', 'amount_cents'],
-    properties: { from_account_id: { type: 'string', format: 'uuid' }, to_account_id: { type: 'string', format: 'uuid' } },
+    properties: { from_account_id: uuidSchema, to_account_id: uuidSchema },
   },
 };
 

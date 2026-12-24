@@ -75,7 +75,8 @@ export async function ingestChunk(c: PoolClient, batch: Batch, chunkRows: number
        status = CASE WHEN $2 THEN 'SETTLING' ELSE 'INGESTING' END,
        byte_offset = $3, rows_processed = rows_processed + $4, rows_accepted = rows_accepted + $5,
        rows_invalid = rows_invalid + $6, rows_stale = rows_stale + $7, last_error = NULL,
-       started_at = coalesce(started_at, now()), last_chunk_at = clock_timestamp(),
+       started_at = coalesce(started_at, now()),
+       last_chunk_at = clock_timestamp(), consecutive_failures = 0, retry_at = NULL,
        ingested_at = CASE WHEN $2 THEN clock_timestamp() END
      WHERE id = $1`,
     [batch.id, eof, nextOffset, lines.length, accepted, errors.length - stale, stale],

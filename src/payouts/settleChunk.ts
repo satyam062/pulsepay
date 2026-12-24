@@ -76,7 +76,7 @@ export async function settleChunk(c: PoolClient, batch: Batch, chunkRows: number
   const done = payouts.length < chunkRows;
   await c.query(
     `UPDATE payout_batches SET settled_count = settled_count + $2, failed_count = failed_count + $3,
-       last_chunk_at = clock_timestamp(),
+       last_chunk_at = clock_timestamp(), consecutive_failures = 0, retry_at = NULL,
        last_error = CASE WHEN rows_processed < total_rows THEN last_error END,
        status = CASE WHEN NOT $4 THEN 'SETTLING' WHEN rows_processed < total_rows THEN 'FAILED' ELSE 'COMPLETED' END,
        finished_at = CASE WHEN $4 THEN clock_timestamp() END

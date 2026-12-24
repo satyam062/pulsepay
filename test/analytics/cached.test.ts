@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type Redis from 'ioredis';
 import type { Pool } from 'pg';
 import { createTenant, createTestDb, TEST_REDIS_URL, type TestTenant } from '../helpers';
+import { withTx } from '../../src/db/pool';
 import { ACME, GLOBEX, recipientId } from '../../src/db/seed';
 import { buildApp } from '../../src/http/app';
 import { createRedis } from '../../src/redis';
@@ -80,8 +81,12 @@ test('stale data is served at once while one refresh runs', async () => {
   const cached = JSON.parse((await connections[0]!.get(key))!);
   await connections[0]!.set(key, JSON.stringify({ ...cached, at: Date.now() - 6_000 }), 'EX', 60);
   const before = await queriesRun();
-  const results = await Promise.all(Array.from({ length: 50 }, (_, i) => replicas[i % 2]!.inject(url)));
-  expect(new Set(results.map((r) => r.json().total_volume_cents))).toEqual(new Set(['0']));
+  // The lock holds the refresh open, so every caller must be answered without waiting for it.
+  await withTx(pool, async (c) => {
+    await c.query('LOCK TABLE payouts IN ACCESS EXCLUSIVE MODE');
+    const results = await Promise.all(Array.from({ length: 50 }, (_, i) => replicas[i % 2]!.inject(url)));
+    expect(new Set(results.map((r) => r.json().total_volume_cents))).toEqual(new Set(['0']));
+  });
   await expect.poll(async () => (await replicas[0]!.inject(url)).json().total_volume_cents).toBe('500');
   expect((await queriesRun()) - before).toBe(1);
 });
@@ -99,4 +104,24 @@ test('without Redis, analytics and transfers still work and concurrent refreshes
     payload: { from_account_id: ACME.walletId, to_account_id: GLOBEX.walletId, amount_cents: 1 },
   });
   expect(transfer.statusCode).toBe(201);
+});
+
+test('refreshes reach Postgres once when cold and never when cached, counting every query', async () => {
+  const t = await createTenant(pool);
+  let queries = 0;
+  const counting = new Proxy(pool, {
+    get(target, name) {
+      if (name === 'query') queries++;
+      const value = Reflect.get(target, name);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  const app = await buildApp({ pool: counting, redis: connections[0]!, uploadDir: '/nonexistent' });
+  const refresh = () => Promise.all(Array.from({ length: 100 }, () => app.inject(`/tenants/${t.id}/analytics`)));
+  expect(new Set((await refresh()).map((r) => r.statusCode))).toEqual(new Set([200]));
+  expect(queries).toBe(1);
+  await refresh();
+  expect(queries).toBe(1);
+  expect((await app.inject(`/tenants/${randomUUID()}/analytics`)).statusCode).toBe(404);
+  await app.close();
 });

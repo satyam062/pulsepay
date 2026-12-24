@@ -1,14 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from '../http/app';
 import { DomainError } from '../http/errors';
-import { idParams, requireTenant } from '../http/params';
+import { idParams, requireTenant, uuidSchema } from '../http/params';
 import { getMockMode, MOCK_MODES, setMockMode, type MockMode } from './mockReceiver';
 
 /** Counting a million rows on every poll would be slow, so counts stop here and the UI shows "10000+". */
 const COUNT_CAP = 10_000;
 
 const modeSchema = {
-  params: { type: 'object', properties: { tenantId: { type: 'string', format: 'uuid' } } },
+  params: { type: 'object', properties: { tenantId: uuidSchema } },
   body: { type: 'object', required: ['mode'], properties: { mode: { enum: MOCK_MODES } } },
 };
 const eventParams = { params: { type: 'object', properties: { id: { type: 'string', pattern: '^[0-9]{1,18}$' } } } };

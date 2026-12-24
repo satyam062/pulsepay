@@ -25,6 +25,7 @@ export async function claimBatch(c: PoolClient): Promise<Batch | null> {
     SELECT b.id, b.tenant_id, t.wallet_account_id, b.status, b.file_path, b.byte_offset, b.rows_processed, b.total_rows
     FROM payout_batches b JOIN tenants t ON t.id = b.tenant_id
     WHERE b.status IN ('QUEUED', 'INGESTING', 'SETTLING')
+      AND (b.retry_at IS NULL OR b.retry_at <= now())
       AND NOT EXISTS (
         SELECT 1 FROM payout_batches older
         WHERE older.tenant_id = b.tenant_id AND older.seq < b.seq

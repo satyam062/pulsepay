@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type Redis from 'ioredis';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { createTenant, createTestDb, CSV_HEADER, TEST_REDIS_URL, uploadPayload, type TestTenant } from '../helpers';
 import { withTx } from '../../src/db/pool';
 import { ESCROW_ID, recipientId } from '../../src/db/seed';
@@ -202,6 +202,33 @@ test('bad uploads are refused and leave no file behind', async () => {
   expect((await upload(t, `${CSV_HEADER}\n${'x\n'.repeat(500_001)}`)).statusCode).toBe(413);
   expect((await upload({ ...t, id: randomUUID() }, `${CSV_HEADER}\n${row('a')}`)).statusCode).toBe(404);
   expect(await readdir(uploadDir)).toEqual(before);
+});
+
+test('a connection lost just after commit keeps the file of the accepted batch', async () => {
+  const t = await createTenant(pool);
+  const flaky = {
+    query: pool.query.bind(pool),
+    connect: async () => {
+      const client = await pool.connect();
+      return new Proxy(client, {
+        get(target, name) {
+          if (name !== 'query') return typeof target[name as keyof PoolClient] === 'function' ? (target[name as keyof PoolClient] as Function).bind(target) : target[name as keyof PoolClient];
+          return async (...args: Parameters<PoolClient['query']>) => {
+            const result = await (target.query as Function)(...args);
+            if (String(args[0]) === 'COMMIT') throw new Error('connection lost');
+            return result;
+          };
+        },
+      });
+    },
+  } as unknown as Pool;
+  const unlucky = await buildApp({ pool: flaky, redis, uploadDir });
+  const { payload, headers } = uploadPayload(`${CSV_HEADER}\n${row('a')}`);
+  const res = await unlucky.inject({ method: 'POST', url: `/tenants/${t.id}/payout-batches`, headers: { ...headers, 'idempotency-key': 'k' }, payload });
+  expect(res.statusCode).toBe(500);
+  const { rows } = await pool.query('SELECT id FROM payout_batches WHERE tenant_id = $1', [t.id]);
+  expect(await ingest(rows[0].id)).toMatchObject({ rows_accepted: 1 });
+  await unlucky.close();
 });
 
 test('a client that disconnects mid-upload leaves no batch and no file', async () => {

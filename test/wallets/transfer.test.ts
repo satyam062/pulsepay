@@ -103,6 +103,7 @@ test.each([
   ['unknown account', () => send(ACME.walletId, randomUUID(), 1), 422, 'ACCOUNT_NOT_FOUND'],
   ['zero amount', () => send(ACME.walletId, GLOBEX.walletId, 0), 400, 'INVALID_AMOUNT'],
   ['fractional amount', () => send(ACME.walletId, GLOBEX.walletId, 1.5), 400, 'INVALID_AMOUNT'],
+  ['a urn-prefixed account id', () => send(`urn:uuid:${ACME.walletId}`, GLOBEX.walletId, 1), 400, 'FST_ERR_VALIDATION'],
   ['malformed account id', () => send('nope', GLOBEX.walletId, 1), 400, 'FST_ERR_VALIDATION'],
 ])('rejects %s', async (_name, act, status, code) => {
   const res = await act();

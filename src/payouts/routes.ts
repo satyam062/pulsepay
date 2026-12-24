@@ -38,7 +38,8 @@ export function payoutRoutes(app: FastifyInstance, { pool, uploadDir }: AppDeps)
       if (result.replayed) await rm(upload.path, { force: true });
       return sendStored(reply, result);
     } catch (err) {
-      await rm(upload.path, { force: true });
+      // After any other error the batch may have been committed, and it would still need its file.
+      if (err instanceof DomainError) await rm(upload.path, { force: true });
       throw err;
     }
   });

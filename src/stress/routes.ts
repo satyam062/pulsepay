@@ -3,6 +3,7 @@ import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { analyticsQueries } from '../analytics/query';
 import { ACME, GLOBEX } from '../db/seed';
 import type { AppDeps } from '../http/app';
+import { uuidSchema } from '../http/params';
 import { getMockMode, setMockMode } from '../webhooks/mockReceiver';
 
 const EVENTS_PER_TENANT = 100;
@@ -32,7 +33,7 @@ export function stressRoutes(app: FastifyInstance, { pool, redis }: AppDeps): vo
 
   app.post<{ Body: { tenant_id: string } }>(
     '/stress/analytics',
-    { schema: { body: { type: 'object', required: ['tenant_id'], properties: { tenant_id: { type: 'string', format: 'uuid' } } } } },
+    { schema: { body: { type: 'object', required: ['tenant_id'], properties: { tenant_id: uuidSchema } } } },
     async (req) => {
       const count = async () => (await analyticsQueries.get()).values[0]?.value ?? 0;
       const before = await count();

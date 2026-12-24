@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { Counter } from 'prom-client';
+import { DomainError } from '../http/errors';
 import { registry } from '../metrics';
 
 export interface Analytics {
@@ -29,7 +30,7 @@ export async function queryAnalytics(pool: Pool, tenantId: string): Promise<Anal
        FROM payouts WHERE tenant_id = $1 AND finalized_at >= now() - interval '24 hours'
        GROUP BY recipient_account_id
      )
-     SELECT coalesce(sum(volume), 0)::text AS volume, coalesce(sum(settled), 0)::int AS settled, coalesce(sum(failed), 0)::int AS failed,
+     SELECT EXISTS (SELECT 1 FROM tenants WHERE id = $1) AS known, coalesce(sum(volume), 0)::text AS volume, coalesce(sum(settled), 0)::int AS settled, coalesce(sum(failed), 0)::int AS failed,
        (SELECT coalesce(json_agg(top), '[]') FROM (
           SELECT p.recipient_account_id, a.name, p.volume::text AS volume_cents, p.settled AS payouts
           FROM (SELECT * FROM per_recipient WHERE settled > 0 ORDER BY volume DESC, recipient_account_id LIMIT 10) p
@@ -37,6 +38,8 @@ export async function queryAnalytics(pool: Pool, tenantId: string): Promise<Anal
      FROM per_recipient`,
     [tenantId],
   );
+  // Checked here rather than up front, so that a cached answer needs no database connection at all.
+  if (!rows[0].known) throw new DomainError(404, 'TENANT_NOT_FOUND', 'No such tenant');
   const { volume, settled, failed, top } = rows[0];
   return {
     total_volume_cents: volume,

@@ -74,7 +74,8 @@ test.each(['cursor=!!!', 'cursor=bm90LWEtbnVtYmVy', 'limit=0', 'limit=201', 'lim
   expect((await page(t, query)).statusCode).toBe(400);
 });
 
-test.each(['/tenants/nope/payouts', '/tenants/nope/analytics', '/payout-batches/nope', '/tenants/nope/webhooks/stats'])(
+const URN = 'urn:uuid:11111111-1111-4111-8111-111111111111';
+test.each([`/tenants/${URN}/payouts`, `/tenants/${URN}/analytics`, `/payout-batches/${URN}`, '/tenants/nope/payouts', '/tenants/nope/analytics', '/payout-batches/nope', '/tenants/nope/webhooks/stats'])(
   'rejects a malformed id in %s with 400',
   async (url) => expect((await app.inject(url)).statusCode).toBe(400),
 );

@@ -80,12 +80,18 @@ export class AnalyticsCache {
     return (await this.redis.set(lockKey(tenantId), token, 'PX', LOCK_MS, 'NX')) === 'OK' ? token : null;
   }
 
-  /** Another process is computing the first value. */
+  /** Another process is computing the first value. Gives up as soon as it stops without storing one. */
   private async waitForOther(tenantId: string): Promise<Analytics | null> {
     for (const deadline = Date.now() + WAIT_MS; Date.now() < deadline; ) {
       await sleep(50);
-      const entry = await this.read(tenantId).catch(() => null);
-      if (entry) return entry.data;
+      try {
+        const working = await this.redis.exists(lockKey(tenantId)); // read before the entry, which is stored before unlocking
+        const entry = await this.read(tenantId);
+        if (entry) return entry.data;
+        if (!working) return null;
+      } catch {
+        return null;
+      }
     }
     return null;
   }

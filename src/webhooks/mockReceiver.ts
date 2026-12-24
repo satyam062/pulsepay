@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type Redis from 'ioredis';
 import type { Pool } from 'pg';
 import { DomainError } from '../http/errors';
+import { uuidSchema } from '../http/params';
 import { log } from '../log';
 import { verify } from './sign';
 
@@ -58,7 +59,7 @@ export async function mockReceiverRoutes(app: FastifyInstance, { pool, redis }: 
 
   app.post<{ Params: { tenantId: string }; Body: string }>(
     '/mock-webhook/:tenantId',
-    { schema: { params: { type: 'object', properties: { tenantId: { type: 'string', format: 'uuid' } } } } },
+    { schema: { params: { type: 'object', properties: { tenantId: uuidSchema } } } },
     async (req, reply) => {
       const { tenantId } = req.params;
       const headers = {

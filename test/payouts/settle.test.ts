@@ -165,3 +165,17 @@ test('a batch that keeps failing does not block other tenants', async () => {
   await runWorkers(1, [poisoned]);
   expect(await batch(poisoned)).toMatchObject({ status: 'COMPLETED', last_error: null });
 });
+
+test('a failing batch does not pause the worker, and ends after repeated failures so the tenant can go on', async () => {
+  const [good, bad] = [await createTenant(pool), await createTenant(pool)];
+  const poisoned = await queue(bad, [[recipientId(1), 666]]);
+  const next = await queue(bad, [[recipientId(1), 100]]);
+  await pool.query(`CREATE TRIGGER explode BEFORE INSERT ON payouts FOR EACH ROW WHEN (NEW.amount_cents = 666) EXECUTE FUNCTION explode()`);
+  const large = await queue(good, Array.from({ length: 1_000 }, (): Row => [recipientId(1), 1]));
+  const started = Date.now();
+  await runWorkers(1, [large, poisoned, next], { idleMs: 2_000, retryBaseMs: 1, maxIngestFailures: 5 });
+  expect(Date.now() - started).toBeLessThan(6_000); // five failures that each slept idleMs would take 10s
+  await pool.query('DROP TRIGGER explode ON payouts');
+  expect(await batch(poisoned)).toMatchObject({ status: 'FAILED', last_error: 'boom' });
+  expect(await batch(next)).toMatchObject({ status: 'COMPLETED', settled_count: 1 });
+});

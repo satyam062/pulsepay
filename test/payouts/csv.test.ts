@@ -58,6 +58,9 @@ test.each([
   [`a,${R},100,2026-12-24T10:00:00`, 'UPDATED_AT'], // no zone: ambiguous
   [`a,${R},100,2026-02-30T10:00:00Z`, 'UPDATED_AT'],
   [`a,${R},100,2026-12-25T12:00:01Z`, 'UPDATED_AT'], // more than 24h ahead
+  [`a,${R},100,0000-01-01T00:00:00Z`, 'UPDATED_AT'], // Postgres has no year 0
+  [`a,${R},100,0001-01-01T00:00:00+05:30`, 'UPDATED_AT'], // a zero date that is year 0 in UTC
+  [`r\uFFFDf,${R},100,${T}`, 'EXTERNAL_REF'], // bytes that were not UTF-8: distinct refs would merge
   ['x'.repeat(4097), 'LINE_TOO_LONG'],
 ])('rejects %j as %s', (line, code) => {
   expect(parseRow(line, NOW)).toMatchObject({ ok: false, code });
