@@ -1,0 +1,58 @@
+name: pulsepay
+
+x-app: &app
+  build: .
+  mem_limit: 256m
+  cpus: 0.5
+  init: true
+  restart: unless-stopped
+  volumes: [uploads:/data/uploads]
+  depends_on: &app-deps
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+
+x-env: &env
+  DATABASE_URL: postgres://pulsepay:pulsepay@postgres:5432/pulsepay
+  REDIS_URL: redis://redis:6379
+  UPLOAD_DIR: /data/uploads
+  MOCK_WEBHOOK_BASE_URL: http://mock-receiver:3001
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    mem_limit: 512m
+    shm_size: 128m
+    command: >
+      postgres -c max_connections=25 -c shared_buffers=128MB -c effective_cache_size=320MB
+      -c work_mem=8MB -c maintenance_work_mem=48MB -c max_wal_size=1GB -c wal_compression=on
+      -c checkpoint_completion_target=0.9 -c autovacuum_max_workers=2
+      -c max_parallel_workers_per_gather=0 -c jit=off -c random_page_cost=1.1
+    environment: { POSTGRES_USER: pulsepay, POSTGRES_PASSWORD: pulsepay, POSTGRES_DB: pulsepay }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: [CMD-SHELL, pg_isready -U pulsepay -h 127.0.0.1], interval: 2s, retries: 30 }
+
+  redis:
+    image: redis:7-alpine
+    mem_limit: 128m
+    # volatile-lru: only keys with a TTL (caches) may be evicted, never mock endpoint modes.
+    command: redis-server --maxmemory 96mb --maxmemory-policy volatile-lru --save "" --appendonly no
+    healthcheck: { test: [CMD, redis-cli, ping], interval: 2s, retries: 30 }
+
+  migrate:
+    <<: *app
+    command: [migrate]
+    restart: "no"
+    environment: { <<: *env, SERVICE_NAME: migrate }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    command: [api]
+    environment: { <<: *env, SERVICE_NAME: api, PORT: "3000" }
+    ports: ["${API_PORT:-3000}:3000"]
+    healthcheck: { test: [CMD, wget, -qO-, "http://127.0.0.1:3000/healthz"], interval: 5s, retries: 10 }
+
+volumes:
+  pgdata:
+  uploads:
