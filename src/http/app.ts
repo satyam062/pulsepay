@@ -7,6 +7,8 @@ import { httpDuration, registry } from '../metrics';
 import { payoutRoutes } from '../payouts/routes';
 import { MAX_FILE_BYTES } from '../payouts/upload';
 import { walletRoutes } from '../wallets/routes';
+import { mockReceiverRoutes } from '../webhooks/mockReceiver';
+import { webhookRoutes } from '../webhooks/routes';
 import { DomainError, errorBody } from './errors';
 
 export interface AppDeps {
@@ -53,5 +55,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   walletRoutes(app, deps);
   payoutRoutes(app, deps);
+  webhookRoutes(app, deps);
+  await app.register(mockReceiverRoutes, deps);
   return app;
 }

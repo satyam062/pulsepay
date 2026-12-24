@@ -2,11 +2,13 @@ import { config } from './config';
 import { migrate } from './db/migrate';
 import { createPool } from './db/pool';
 import { seed } from './db/seed';
-import { buildApp } from './http/app';
+import { buildApp, createServer } from './http/app';
 import { log } from './log';
 import { serveMetrics } from './metrics';
 import { runPayoutWorker } from './payouts/worker';
 import { createRedis } from './redis';
+import { runDispatcher } from './webhooks/dispatcher';
+import { mockReceiverRoutes } from './webhooks/mockReceiver';
 
 function shutdownSignal(): AbortSignal {
   const controller = new AbortController();
@@ -38,6 +40,26 @@ const roles: Record<string, (signal: AbortSignal) => Promise<void>> = {
     await runPayoutWorker({ pool }, signal);
     metrics.close();
     await pool.end();
+  },
+  async 'webhook-worker'(signal) {
+    const pool = createPool(config.pools.webhookWorker);
+    const metrics = serveMetrics(config.port);
+    await runDispatcher({ pool }, signal);
+    metrics.close();
+    await pool.end();
+  },
+  // The API serves the same route. This copy keeps bulk deliveries off the API's half CPU.
+  async 'mock-receiver'(signal) {
+    const pool = createPool(1);
+    const redis = createRedis(config.redisUrl);
+    const app = createServer();
+    await app.register(mockReceiverRoutes, { pool, redis });
+    await app.listen({ port: config.port, host: '0.0.0.0' });
+    signal.addEventListener('abort', async () => {
+      await app.close();
+      await pool.end();
+      redis.disconnect();
+    });
   },
 };
 

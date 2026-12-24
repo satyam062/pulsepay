@@ -58,6 +58,16 @@ services:
     command: [payout-worker]
     environment: { <<: *env, SERVICE_NAME: payout-worker }
 
+  webhook-worker:
+    <<: *app
+    command: [webhook-worker]
+    environment: { <<: *env, SERVICE_NAME: webhook-worker }
+
+  mock-receiver:
+    <<: *app
+    command: [mock-receiver]
+    environment: { <<: *env, SERVICE_NAME: mock-receiver, PORT: "3001" }
+
 volumes:
   pgdata:
   uploads:

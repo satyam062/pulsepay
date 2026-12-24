@@ -93,6 +93,8 @@ CREATE TABLE payouts (
   CHECK ((status = 'CREATED') = (finalized_at IS NULL))
 ) WITH (autovacuum_vacuum_scale_factor = 0.05);
 CREATE INDEX payouts_explorer ON payouts (tenant_id, id DESC);
+-- Filtering the explorer by a rare status must not scan every settled payout.
+CREATE INDEX payouts_explorer_open ON payouts (tenant_id, status, id DESC) WHERE status <> 'SETTLED';
 CREATE INDEX payouts_unsettled ON payouts (batch_id, id) WHERE status = 'CREATED';
 CREATE INDEX payouts_analytics ON payouts (tenant_id, finalized_at)
   INCLUDE (status, amount_cents, recipient_account_id) WHERE finalized_at IS NOT NULL;
